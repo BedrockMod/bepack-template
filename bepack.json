@@ -1,34 +1,15 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "id": "example.my-pack",
-  "name": "我的整合包",
+  "name": "BePack V2 template",
   "author": {
-    "name": "请填写作者名称"
+    "name": "Example Author"
   },
   "description": "",
   "version": "0.1.0",
-  "license": "LicenseRef-Pack",
-  "license_file": "licenses/pack-license.txt",
-  "mode": "mods-only",
-  "game_version": null,
-  "version_set": "stable",
-  "targets": {
-    "windows": {
-      "enabled": true,
-      "variants": {
-        "windows-x86_64": {
-          "platform": "windows-x86_64",
-          "runtime": "bedrock-client",
-          "game_version": null,
-          "loader": {
-            "type": "none",
-            "version": null
-          },
-          "client": null
-        }
-      }
-    }
-  },
-  "dependencies": [],
-  "contents": []
+  "license": "CC0-1.0",
+  "mode": "standard",
+  "target": "windows",
+  "game_version": "1.26.51.01",
+  "resources": []
 }
