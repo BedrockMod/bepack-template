@@ -1,7 +1,6 @@
 name: BePack V2 check
 
 on:
-  pull_request:
   push:
     branches: ['**']
   workflow_dispatch:
@@ -26,6 +25,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: copper-lamp/cgl-pack-workshop
+          token: ${{ secrets.BEPACK_TOOL_READ_TOKEN }}
           ref: ${{ vars.BEPACK_TOOL_COMMIT }}
           path: tool
           persist-credentials: false

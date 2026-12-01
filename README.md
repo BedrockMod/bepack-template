@@ -8,7 +8,7 @@
 
 ## 发布
 
-在作者仓库启用 GitHub Actions 和不可变发行，设置仓库变量 `BEPACK_TOOL_COMMIT` 为官方工坊中提供 V2 CI 命令的完整提交 SHA。确认具有扫描上传授权后，设置仓库变量 `VT_UPLOAD_CONSENT=true`，并将获准的 VirusTotal 凭据放在仓库 Secret `VT_API_KEY`。
+在作者仓库启用 GitHub Actions 和不可变发行，设置仓库变量 `BEPACK_TOOL_COMMIT` 为官方工坊中提供 V2 CI 命令的完整提交 SHA。在作者仓库的 Actions Secrets 中设置 `BEPACK_TOOL_READ_TOKEN`，使用仅能读取 `copper-lamp/cgl-pack-workshop` 仓库 Contents 的细粒度令牌。工程检查由同仓分支推送或手动触发。确认具有扫描上传授权后，设置仓库变量 `VT_UPLOAD_CONSENT=true`，并将获准的 VirusTotal 凭据放在仓库 Secret `VT_API_KEY`。
 
 从工坊推送 `v<version>-windows` 标签。工作流校验标签、构建项目、取得扫描收据，再发布单个 `.bepack`。元数据仓库独立核验包和扫描证据后处理收录。
 
