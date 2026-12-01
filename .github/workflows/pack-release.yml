@@ -1,0 +1,97 @@
+name: BePack V2 release
+
+on:
+  push:
+    tags: ['v*-windows']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bepack-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      TOOL_COMMIT: ${{ vars.BEPACK_TOOL_COMMIT }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          path: author
+          persist-credentials: false
+      - name: Require a fixed tool commit
+        run: |
+          [[ "$TOOL_COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo 'Set BEPACK_TOOL_COMMIT to a full official tool commit'; exit 1; }
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: copper-lamp/cgl-pack-workshop
+          ref: ${{ vars.BEPACK_TOOL_COMMIT }}
+          path: tool
+          persist-credentials: false
+      - name: Build the tagged project
+        run: |
+          cargo build --locked --release --bin bepack-ci --manifest-path tool/backend/Cargo.toml
+          tool/backend/target/release/bepack-ci build author "$GITHUB_REF_NAME" build
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: bepack-build
+          path: build/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: bepack-tool
+          path: tool/backend/target/release/bepack-ci
+          if-no-files-found: error
+
+  scan:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: bepack-build
+          path: build
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: bepack-tool
+          path: tool
+      - name: Scan the package and its required components
+        env:
+          VT_API_KEY: ${{ secrets.VT_API_KEY }}
+          VT_UPLOAD_CONSENT: ${{ vars.VT_UPLOAD_CONSENT }}
+          BEPACK_APPROVED_SCAN_CHANNEL: virustotal-enterprise
+        run: |
+          chmod +x tool/bepack-ci
+          tool/bepack-ci scan build scan-report.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: bepack-scan
+          path: scan-report.json
+          if-no-files-found: error
+
+  publish:
+    needs: [build, scan]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          path: author
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: bepack-build
+          path: build
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: bepack-scan
+      - name: Verify and publish an immutable Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node author/.github/scripts/publish.mjs author build scan-report.json

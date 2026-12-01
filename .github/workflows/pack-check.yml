@@ -1,0 +1,35 @@
+name: BePack V2 check
+
+on:
+  pull_request:
+  push:
+    branches: ['**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      TOOL_COMMIT: ${{ vars.BEPACK_TOOL_COMMIT }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          path: author
+          persist-credentials: false
+      - name: Require a fixed tool commit
+        run: |
+          [[ "$TOOL_COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo 'Set BEPACK_TOOL_COMMIT to a full official tool commit'; exit 1; }
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: copper-lamp/cgl-pack-workshop
+          ref: ${{ vars.BEPACK_TOOL_COMMIT }}
+          path: tool
+          persist-credentials: false
+      - name: Validate the package without publish credentials
+        run: |
+          cargo build --locked --release --bin bepack-ci --manifest-path tool/backend/Cargo.toml
+          tool/backend/target/release/bepack-ci check author
