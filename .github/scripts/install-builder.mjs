@@ -19,8 +19,12 @@ export async function installBuilder(destination, pin, request = fetch) {
     throw new Error('Official BePack builder pin is missing or invalid. Use a template revision with a verified release pin.');
   }
   const signal = AbortSignal.timeout(120_000);
+  // Anonymous GitHub API lookups are rate limited on shared runner addresses.
+  // The workflow's own read-only token is used when the step provides it.
+  const token = process.env.GITHUB_TOKEN;
+  const headers = { Accept: 'application/vnd.github+json', ...(token ? { Authorization: 'Bearer ' + token } : {}) };
   const response = await request(api + '/releases/tags/' + encodeURIComponent(tag), {
-    headers: { Accept: 'application/vnd.github+json' }, redirect: 'error', signal,
+    headers, redirect: 'error', signal,
   });
   if (!response.ok) throw new Error('Public BePack builder release lookup failed: HTTP ' + response.status);
   const release = await response.json();
