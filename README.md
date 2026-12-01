@@ -8,8 +8,12 @@
 
 ## 发布
 
-在作者仓库启用 GitHub Actions 和不可变发行，设置仓库变量 `BEPACK_TOOL_COMMIT` 为官方工坊中提供 V2 CI 命令的完整提交 SHA。在作者仓库的 Actions Secrets 中设置 `BEPACK_TOOL_READ_TOKEN`，使用仅能读取 `copper-lamp/cgl-pack-workshop` 仓库 Contents 的细粒度令牌。工程检查由同仓分支推送或手动触发。确认具有扫描上传授权后，设置仓库变量 `VT_UPLOAD_CONSENT=true`，并将获准的 VirusTotal 凭据放在仓库 Secret `VT_API_KEY`。
+在工坊中连接发布 GitHub App 并授权自己的公开仓库，然后由工坊推送 `v<version>-windows` 标签。无需在作者仓库设置 BePack 仓库变量、个人访问令牌或 VirusTotal 凭据，也无需另外登记。工程检查由分支推送或手动触发。
 
-从工坊推送 `v<version>-windows` 标签。工作流校验标签、构建项目、取得扫描收据，再发布单个 `.bepack`。元数据仓库独立核验包和扫描证据后处理收录。
+工作流从官方不可变 Release 匿名下载固定版本的构建工具，并验证 SHA-256。标签工作流发布含单个 `.bepack` 的不可变 Release；作者工作流不上传 VirusTotal。官方 Registry 独立发现和核验发布物，且仅在作者通过工坊明确同意时才会把未知文件上传至 VirusTotal。
 
 将作者资源保存在 `payload/` 和 `overrides/`。模板已排除本地缓存、环境变量文件、构建产物和扫描报告。已被 Git 跟踪的文件仍会保留在仓库历史中。
+
+## 模板维护
+
+官方维护者在公开发布构建工具后，将已验证的 Release 标签和 `bepack-ci-linux-x86_64` 的 SHA-256 写入 `.github/bepack-ci.json`。未设置有效固定值时，工作流会在网络下载前失败；请使用已配置的官方模板版本。

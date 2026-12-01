@@ -8,6 +8,7 @@ import process from 'node:process';
 import { pathToFileURL } from 'node:url';
 
 const sha256 = /^[a-f0-9]{64}$/;
+const consentToken = 'bepack-registry-vt-upload-consent-v1';
 function requireThat(condition, message) {
   if (!condition) throw new Error(message);
 }
@@ -16,7 +17,7 @@ async function hash(path) {
   for await (const chunk of createReadStream(path)) digest.update(chunk);
   return digest.digest('hex');
 }
-export async function publish([project, buildDir, report], env = process.env, execute = execFileSync) {
+export async function publish([project, buildDir], env = process.env, execute = execFileSync) {
   const { GITHUB_REPOSITORY: repo, GITHUB_REF_NAME: tag, GITHUB_SHA: commit } = env;
   const root = () => 'repos/' + repo;
   function gh(...args) {
@@ -33,27 +34,21 @@ export async function publish([project, buildDir, report], env = process.env, ex
     }
     requireThat(object?.type === 'commit' && object.sha === commit, 'Tag no longer points to the triggering commit');
   }
-  requireThat(project && buildDir && report && /^[\w.-]+\/[\w.-]+$/.test(repo) && /^v[0-9A-Za-z.-]+-windows$/.test(tag) && /^[a-f0-9]{40}$/.test(commit), 'Invalid GitHub publishing context');
+  requireThat(project && buildDir && /^[\w.-]+\/[\w.-]+$/.test(repo) && /^v[0-9A-Za-z.-]+-windows$/.test(tag) && /^[a-f0-9]{40}$/.test(commit), 'Invalid GitHub publishing context');
   const build = JSON.parse(await readFile(join(buildDir, 'build.json'), 'utf8'));
-  const scan = JSON.parse(await readFile(report, 'utf8'));
   requireThat(/^[a-z0-9][a-zA-Z0-9.-]*-windows\.bepack$/.test(build.asset) && sha256.test(build.sha256)
       && build.files?.[build.sha256] === build.asset && typeof build.prerelease === 'boolean', 'Invalid build record');
-  function validReceipts(receipts) {
-    const expected = new Set(Object.keys(build.files));
-    return receipts?.schema_version === 2 && Array.isArray(receipts.entries)
-      && receipts.entries.length === expected.size && receipts.entries.every(entry =>
-        typeof entry?.sha256 === 'string' && sha256.test(entry.sha256) && expected.delete(entry.sha256)
-        && typeof entry.analysis_id === 'string' && /^[A-Za-z0-9_=-]{1,512}$/.test(entry.analysis_id));
-  }
-  requireThat(validReceipts(scan), 'Incomplete scan receipts');
   const packagePath = join(buildDir, build.asset);
-  requireThat(await hash(packagePath) === build.sha256, 'Package differs from the scanned build');
+  requireThat(await hash(packagePath) === build.sha256, 'Package differs from the verified build');
   let notes = '';
   try { notes = await readFile(join(project, '.github', 'bepack-release-notes.txt'), 'utf8'); }
   catch (error) { if (error.code !== 'ENOENT') throw error; }
-  requireThat(!notes.includes('bepack-scan-v2'), 'Release notes use the reserved scan marker');
-  const marker = '<!-- bepack-scan-v2 ' + JSON.stringify(scan) + ' -->';
-  const body = [notes.trim(), marker].filter(Boolean).join('\n\n');
+  requireThat(!notes.includes(consentToken), 'Release notes use the reserved Registry consent marker');
+  let consent;
+  try { consent = await readFile(join(project, '.github', 'bepack-registry-vt-consent')); }
+  catch (error) { if (error.code !== 'ENOENT') throw error; }
+  requireThat(!consent || consent.equals(Buffer.from(consentToken + '\n')), 'Invalid Registry upload consent file');
+  const body = [notes.trim(), consent ? '<!-- ' + consentToken + ' -->' : ''].filter(Boolean).join('\n\n');
   requireThat(Buffer.byteLength(body) <= 65536, 'Release body exceeds its size limit');
   verifyTag();
   const temp = await mkdtemp(join(env.RUNNER_TEMP || tmpdir(), 'bepack-publish-'));
@@ -71,10 +66,8 @@ export async function publish([project, buildDir, report], env = process.env, ex
     const releaseId = matches[0].id;
     const getRelease = () => api('/releases/' + releaseId);
     function verifyMetadata(release) {
-      const parts = /^(?:(.*)\n\n)?<!-- bepack-scan-v2 (\{[^\n]*\}) -->$/s.exec(release.body ?? '');
       requireThat(release.tag_name === tag && release.prerelease === build.prerelease
-        && parts && (parts[1] ?? '') === notes.trim() && validReceipts(JSON.parse(parts[2])),
-      'Existing Release has different metadata');
+        && (release.body ?? '') === body, 'Existing Release has different metadata');
     }
     let release = getRelease();
     verifyMetadata(release);
