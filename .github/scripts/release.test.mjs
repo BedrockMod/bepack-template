@@ -57,7 +57,6 @@ test('rejects mutable release, contradictory metadata and corrupted bytes', asyn
 });
 
 const token = 'bepack-registry-vt-upload-consent-v1';
-const marker = '<!-- ' + token + ' -->';
 async function authorRelease(t, { notes, consent, immutable = true, tamperAsset = false } = {}) {
   const project = await temp(t);
   const build = join(project, 'build');
@@ -112,28 +111,21 @@ test('publishes the immutable, verified package; rerunning does not recreate or 
   const fixture = await authorRelease(t, { notes: 'Release notes', consent: token + '\n' });
   await fixture.run();
   await fixture.run();
-  assert.equal(fixture.state().body, 'Release notes\n\n' + marker);
+  assert.equal(fixture.state().body, 'Release notes');
   assert.equal(fixture.state().immutable, true);
   assert.equal(fixture.calls.filter(args => args[0] === 'release').length, 2);
 });
 
-test('publishes a package without author upload consent and no marker', async t => {
+test('publishes a package with no release notes', async t => {
   const fixture = await authorRelease(t);
   await fixture.run();
   assert.equal(fixture.state().body, '');
 });
 
-test('never emits consent based on handwritten notes or invalid consent bytes', async t => {
-  for (const [options, error] of [
-    [{ notes: marker }, /reserved Registry consent marker/],
-    [{ consent: token }, /Invalid Registry upload consent file/],
-    [{ consent: token + '\r\n' }, /Invalid Registry upload consent file/],
-    [{ consent: token + '\nextra\n' }, /Invalid Registry upload consent file/],
-  ]) {
-    const fixture = await authorRelease(t, options);
-    await assert.rejects(fixture.run(), error);
-    assert.deepEqual(fixture.calls, []);
-  }
+test('ignores legacy scan consent files', async t => {
+  const fixture = await authorRelease(t, { notes: 'Release notes', consent: token + '\nextra\n' });
+  await fixture.run();
+  assert.equal(fixture.state().body, 'Release notes');
 });
 
 test('rejects a differing GitHub asset before changing the draft', async t => {

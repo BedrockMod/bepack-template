@@ -8,7 +8,6 @@ import process from 'node:process';
 import { pathToFileURL } from 'node:url';
 
 const sha256 = /^[a-f0-9]{64}$/;
-const consentToken = 'bepack-registry-vt-upload-consent-v1';
 function requireThat(condition, message) {
   if (!condition) throw new Error(message);
 }
@@ -43,12 +42,7 @@ export async function publish([project, buildDir], env = process.env, execute = 
   let notes = '';
   try { notes = await readFile(join(project, '.github', 'bepack-release-notes.txt'), 'utf8'); }
   catch (error) { if (error.code !== 'ENOENT') throw error; }
-  requireThat(!notes.includes(consentToken), 'Release notes use the reserved Registry consent marker');
-  let consent;
-  try { consent = await readFile(join(project, '.github', 'bepack-registry-vt-consent')); }
-  catch (error) { if (error.code !== 'ENOENT') throw error; }
-  requireThat(!consent || consent.equals(Buffer.from(consentToken + '\n')), 'Invalid Registry upload consent file');
-  const body = [notes.trim(), consent ? '<!-- ' + consentToken + ' -->' : ''].filter(Boolean).join('\n\n');
+  const body = notes.trim();
   requireThat(Buffer.byteLength(body) <= 65536, 'Release body exceeds its size limit');
   verifyTag();
   const temp = await mkdtemp(join(env.RUNNER_TEMP || tmpdir(), 'bepack-publish-'));
