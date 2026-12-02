@@ -47,42 +47,42 @@ export async function publish([project, buildDir], env = process.env, execute = 
   verifyTag();
   const temp = await mkdtemp(join(env.RUNNER_TEMP || tmpdir(), 'bepack-publish-'));
   try {
-    const bodyFile = join(temp, 'notes.txt');
-    await writeFile(bodyFile, body, 'utf8');
-    // 按 tag 直接取 Release：列表接口在新建后可能短暂看不到刚建的 draft。
-    const tagRelease = () => {
-      try {
-        return api('/releases/tags/' + encodeURIComponent(tag));
-      } catch (error) {
-        const message = String(error?.message ?? '');
-        if (/\b404\b/.test(message) || message.includes('Not Found')) return undefined;
-        throw error;
-      }
-    };
-    let matched = tagRelease();
-    if (!matched) {
-      const mode = build.prerelease ? ['--prerelease'] : [];
-      gh('release', 'create', tag, '--repo', repo, '--verify-tag', '--draft', '--title', tag, '--notes-file', bodyFile, ...mode);
-      for (let attempt = 0; attempt < 30 && !matched; attempt++) {
-        await new Promise(resolve => setTimeout(resolve, 1000));
-        matched = tagRelease();
-      }
+    function matchingRelease() {
+      const releases = JSON.parse(gh('api', root() + '/releases?per_page=100', '--paginate', '--slurp')).flat();
+      const matches = releases.filter(item => item.tag_name === tag);
+      requireThat(matches.length <= 1, 'Multiple Releases use this tag. Resolve the duplicate drafts before retrying.');
+      return matches[0];
     }
-    requireThat(matched && Number.isSafeInteger(matched.id), 'Expected exactly one Release for the tag');
+    let matched = matchingRelease();
+    if (!matched) {
+      const draftFile = join(temp, 'draft.json');
+      await writeFile(draftFile, JSON.stringify({ tag_name: tag, target_commitish: commit,
+        name: tag, body, draft: true, prerelease: build.prerelease }), 'utf8');
+      verifyTag();
+      matched = api('/releases', '--method', 'POST', '--input', draftFile);
+    }
+    requireThat(Number.isSafeInteger(matched?.id) && matched.id > 0, 'GitHub did not return a valid Release ID');
     const releaseId = matched.id;
     const getRelease = () => api('/releases/' + releaseId);
     function verifyMetadata(release) {
       requireThat(release.tag_name === tag && release.prerelease === build.prerelease
         && (release.body ?? '') === body, 'Existing Release has different metadata');
     }
-    let release = getRelease();
+    let release = matched;
     verifyMetadata(release);
     const releaseBody = release.body;
     requireThat(release.draft || release.immutable === true, 'Existing public Release is not immutable');
     if (release.draft && !release.assets.length) {
-      gh('release', 'upload', tag, packagePath, '--repo', repo);
+      const endpoint = 'https://uploads.github.com/' + root() + '/releases/' + releaseId
+        + '/assets?name=' + encodeURIComponent(build.asset);
+      const uploaded = JSON.parse(gh('api', endpoint, '--method', 'POST',
+        '-H', 'Content-Type: application/octet-stream', '--input', packagePath));
+      requireThat(Number.isSafeInteger(uploaded?.id) && uploaded.id > 0 && uploaded.name === build.asset,
+        'GitHub did not confirm the uploaded Release asset');
       release = getRelease();
       verifyMetadata(release);
+      requireThat(release.draft === true && release.assets?.length === 1 && release.assets[0].id === uploaded.id,
+        'Release changed during asset upload. Inspect the draft before retrying.');
     }
     requireThat(release.assets.length === 1 && release.assets[0].name === build.asset, 'Release asset set differs from the build');
     const downloaded = join(temp, 'package.bepack');
@@ -98,8 +98,9 @@ export async function publish([project, buildDir], env = process.env, execute = 
     }
     requireThat(await hash(downloaded) === build.sha256, 'GitHub Release asset digest differs from the build');
     verifyTag();
-    if (release.draft) api('/releases/' + releaseId, '--method', 'PATCH', '-F', 'draft=false');
-    const published = getRelease();
+    const published = release.draft
+      ? api('/releases/' + releaseId, '--method', 'PATCH', '-F', 'draft=false')
+      : getRelease();
     verifyMetadata(published);
     requireThat(published.draft === false && published.immutable === true && published.body === releaseBody
       && published.assets?.length === 1 && published.assets[0].id === assetId && published.assets[0].name === build.asset,
