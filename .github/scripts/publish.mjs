@@ -49,15 +49,27 @@ export async function publish([project, buildDir], env = process.env, execute = 
   try {
     const bodyFile = join(temp, 'notes.txt');
     await writeFile(bodyFile, body, 'utf8');
-    const releases = () => JSON.parse(gh('api', root() + '/releases?per_page=100', '--paginate', '--slurp')).flat();
-    let matches = releases().filter(item => item.tag_name === tag);
-    if (!matches.length) {
+    // 按 tag 直接取 Release：列表接口在新建后可能短暂看不到刚建的 draft。
+    const tagRelease = () => {
+      try {
+        return api('/releases/tags/' + encodeURIComponent(tag));
+      } catch (error) {
+        const message = String(error?.message ?? '');
+        if (/\b404\b/.test(message) || message.includes('Not Found')) return undefined;
+        throw error;
+      }
+    };
+    let matched = tagRelease();
+    if (!matched) {
       const mode = build.prerelease ? ['--prerelease'] : [];
       gh('release', 'create', tag, '--repo', repo, '--verify-tag', '--draft', '--title', tag, '--notes-file', bodyFile, ...mode);
-      matches = releases().filter(item => item.tag_name === tag);
+      for (let attempt = 0; attempt < 30 && !matched; attempt++) {
+        await new Promise(resolve => setTimeout(resolve, 1000));
+        matched = tagRelease();
+      }
     }
-    requireThat(matches.length === 1 && Number.isSafeInteger(matches[0].id), 'Expected exactly one Release for the tag');
-    const releaseId = matches[0].id;
+    requireThat(matched && Number.isSafeInteger(matched.id), 'Expected exactly one Release for the tag');
+    const releaseId = matched.id;
     const getRelease = () => api('/releases/' + releaseId);
     function verifyMetadata(release) {
       requireThat(release.tag_name === tag && release.prerelease === build.prerelease
