@@ -18,6 +18,8 @@ jobs:
           path: author
           persist-credentials: false
       - name: Download and verify the official BePack builder
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: node author/.github/scripts/install-builder.mjs "$RUNNER_TEMP/bepack-ci"
       - name: Validate the project
         run: '"$RUNNER_TEMP/bepack-ci" check author'
